@@ -1,0 +1,447 @@
+{
+  "name": "Derivar consulta",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "responsable"
+            },
+            {
+              "name": "resumen"
+            },
+            {
+              "name": "usuario"
+            },
+            {
+              "name": "rol"
+            }
+          ]
+        }
+      },
+      "id": "7c6a1f50-d79e-4890-8b75-c0a26d85379b",
+      "name": "Desde el agente",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        336
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c6e23873-577f-469b-b2ca-1aab8dbeed76",
+      "name": "Prueba manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "def01a88-b371-421e-8cc7-569b89d37c8f",
+              "name": "responsable",
+              "value": "Gerencia General",
+              "type": "string"
+            },
+            {
+              "id": "71b56925-0175-4ed9-bfae-d534714b878b",
+              "name": "resumen",
+              "value": "PRUEBA: un cliente OA solicita un descuento especial por volumen en la línea de biológicos.",
+              "type": "string"
+            },
+            {
+              "id": "d9214c00-7fc4-4b32-9e88-a528d6a88c17",
+              "name": "usuario",
+              "value": "Prueba",
+              "type": "string"
+            },
+            {
+              "id": "70a0d23d-bca4-48f4-922f-0589432387ca",
+              "name": "rol",
+              "value": "gerencia",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "27e3b235-1118-4125-a1b2-b2bfb7cd0192",
+      "name": "Datos de prueba",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// =====================================================================\n// Nodo Code de n8n: \"Validar derivación\" (v2, 18/12/2026: suma Jefe de Almacén)\n// El agente elige el responsable y redacta el resumen; el CORREO de destino sale de esta\n// tabla fija, nunca del modelo. Responsables y correos: confirmar con la gerencia.\n// =====================================================================\n\nconst e = $input.first().json;\nconst sinTildes = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();\nconst RESPONSABLES = {\n  'gerencia administrativa':  { nombre: 'Gerencia Administrativa',  email: 'administracion@ejemplo.com' },\n  'gerencia general':         { nombre: 'Gerencia General',         email: 'ggeneral@ejemplo.com' },\n  'jefe de compras':          { nombre: 'Jefe de Compras',          email: 'compras@ejemplo.com' },\n  // v2 (18/12, manual v3): devoluciones, notas de crédito y errores en facturas.\n  'jefe de almacen':          { nombre: 'Jefe de Almacén',          email: 'compras@ejemplo.com' },\n  'medico veterinario':       { nombre: 'Médico Veterinario',       email: 'ggeneral@ejemplo.com' },   // provisional\n  'asistente administrativo': { nombre: 'Asistente Administrativo', email: 'administracion@ejemplo.com' },\n};\n\nconst r = RESPONSABLES[sinTildes(e.responsable)];\nconst resumen = String(e.resumen ?? '').replace(/\\s+/g, ' ').trim().slice(0, 500);\nif (!r) return [{ json: { ok: false, mensaje: 'Responsable no válido: la consulta no se envió.' } }];\nif (r.email.startsWith('REEMPLAZAR')) return [{ json: { ok: false, mensaje: `Falta configurar el correo de ${r.nombre}: la consulta no se envió.` } }];\nif (resumen.length < 10) return [{ json: { ok: false, mensaje: 'Falta un resumen de la consulta: no se envió.' } }];\n\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst fecha = $now.setZone('America/Caracas').toFormat('dd/MM/yyyy HH:mm');\nreturn [{ json: {\n  ok: true,\n  para: r.email,\n  responsable: r.nombre,\n  asunto: `Consulta derivada por el asistente · ${r.nombre}`,\n  html: `<div style=\"font-family:Arial,sans-serif;font-size:14px;color:#101828\">\n    <p>El asistente comercial recibió una consulta que requiere tu gestión.</p>\n    <p><strong>Solicitante:</strong> ${esc(e.usuario)} (${esc(e.rol)})<br><strong>Fecha:</strong> ${fecha}</p>\n    <p style=\"background:#f5f8ff;border:1px solid #d1e0ff;border-radius:8px;padding:12px\">${esc(resumen)}</p>\n    <p style=\"font-size:12px;color:#667085\">Resumen redactado por IA a partir de la conversación. Responde directamente al solicitante.</p></div>`,\n  fila: { fecha_hora: $now.setZone('America/Caracas').toFormat('yyyy-MM-dd HH:mm'), usuario: e.usuario, rol: e.rol, responsable: r.nombre, resumen, estado: 'enviada' },\n} }];"
+      },
+      "id": "7eea2fea-3465-419e-9d98-09f36c74bc46",
+      "name": "Validar derivación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3e417fd2-4e3c-4b91-9c01-eb99ef41d093",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a65954f5-edb4-4594-aca5-67a1a0ae2608",
+      "name": "¿Derivación válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        656,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "Asistente AgroDistribuidora <informes@ejemplo.com>",
+        "toEmail": "={{ $json.para }}",
+        "subject": "={{ $json.asunto }}",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "41a503eb-8ecd-42a9-b122-dc909e39e0b9",
+      "name": "Enviar al responsable",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        336
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "CONFIGURAR",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ $('Validar derivación').first().json.fila }}",
+        "options": {}
+      },
+      "id": "5f4f1b9b-12d8-4a27-820c-1d4b5ec4d2f8",
+      "name": "Fila de derivación",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1104,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "ID_HOJA_REGISTRO",
+          "mode": "list",
+          "cachedResultName": "Registro de informes semanales"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ELEGIR_PESTANA",
+          "mode": "list",
+          "cachedResultName": "consultas_derivadas_encabezados"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "fecha_hora",
+              "displayName": "fecha_hora",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "usuario",
+              "displayName": "usuario",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rol",
+              "displayName": "rol",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "responsable",
+              "displayName": "responsable",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "resumen",
+              "displayName": "resumen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "estado",
+              "displayName": "estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "7a841773-2ce5-4d26-97d4-f2673eb8be89",
+      "name": "Registro de derivaciones",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1328,
+        336
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "CONFIGURAR",
+          "name": "Google Service Account account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6b28de16-ad83-46c4-99e6-7f9284b80f0b",
+              "name": "ok",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "ce18cb2a-d3f6-49ff-a81c-c3b56319729d",
+              "name": "mensaje",
+              "value": "=Consulta enviada a {{ $('Validar derivación').first().json.responsable }}. Recibirá el resumen por correo.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2749886a-024a-423a-a675-30bc1bd42f1d",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1536,
+        336
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "458565de-aafe-4073-99b4-3eb146730688",
+              "name": "ok",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "f0f15e1c-3f69-413a-89ea-1d563e7293dd",
+              "name": "mensaje",
+              "value": "={{ $json.mensaje }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bd5702e0-671c-4919-9195-4375baf40bca",
+      "name": "Resultado no válido",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Derivar consulta (herramienta del agente)\nEl agente la usa **solo después de que el usuario confirma**.\n\n- El modelo elige el responsable (lista cerrada) y redacta el resumen.\n- El **correo de destino** sale de la tabla fija de «Validar derivación», nunca del modelo. **Confirmá esos correos** (Médico Veterinario es provisional).\n- Registra cada derivación en la pestaña `consultas_derivadas`.\n\nCredenciales: SMTP y cuenta de servicio de Google.",
+        "height": 280,
+        "width": 560,
+        "color": 4
+      },
+      "id": "7eff6083-2ab6-40c4-82a7-5bc5bdef83ce",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Desde el agente": {
+      "main": [
+        [
+          {
+            "node": "Validar derivación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prueba manual": {
+      "main": [
+        [
+          {
+            "node": "Datos de prueba",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datos de prueba": {
+      "main": [
+        [
+          {
+            "node": "Validar derivación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar derivación": {
+      "main": [
+        [
+          {
+            "node": "¿Derivación válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Derivación válida?": {
+      "main": [
+        [
+          {
+            "node": "Enviar al responsable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resultado no válido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar al responsable": {
+      "main": [
+        [
+          {
+            "node": "Fila de derivación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila de derivación": {
+      "main": [
+        [
+          {
+            "node": "Registro de derivaciones",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registro de derivaciones": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "America/Caracas"
+  },
+  "pinData": {},
+  "active": false
+}

@@ -1,0 +1,350 @@
+{
+  "name": "Ingesta del manual",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        1904,
+        16
+      ],
+      "id": "b9dbe89a-2417-41be-9ac4-4a1ad628d44a",
+      "name": "Ejecutar ingesta"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "ID_DOC_MANUAL",
+          "mode": "id"
+        },
+        "options": {
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "text/plain"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2128,
+        16
+      ],
+      "id": "c045c9e9-355b-4d5a-8a8d-6e41a7f65aad",
+      "name": "Descargar manual",
+      "credentials": {
+        "googleApi": {
+          "id": "CONFIGURAR",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        2352,
+        16
+      ],
+      "id": "57f4f91f-5e54-4f44-b9c6-7cdf268abb76",
+      "name": "Leer texto"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "dd988644-124a-4a08-87fc-323ff3087a55",
+              "leftValue": "={{ $json.data.length }}",
+              "rightValue": 1000,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2576,
+        16
+      ],
+      "id": "fa14b272-9572-4865-abf8-0ef73f546268",
+      "name": "¿Manual válido?"
+    },
+    {
+      "parameters": {
+        "errorMessage": "El manual está vacío o no se pudo leer. No se modificó la base de conocimiento."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2800,
+        128
+      ],
+      "id": "8637a4dd-09ec-4c8c-9597-9f74231ab606",
+      "name": "Manual inválido"
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "http://qdrant:6333/collections/manual_comercial",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "qdrantApi",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2736,
+        -224
+      ],
+      "id": "a487e73e-9823-4ec1-91b0-c504c8da2c21",
+      "name": "Borrar colección",
+      "credentials": {
+        "qdrantApi": {
+          "id": "CONFIGURAR",
+          "name": "Qdrant account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "chooseBranch"
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3024,
+        -80
+      ],
+      "id": "c7c9e554-c3e7-46ed-b0ae-499da3971285",
+      "name": "Esperar borrado"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "manual_comercial"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.4,
+      "position": [
+        3248,
+        -80
+      ],
+      "id": "c8d6361d-afd5-4da8-9010-dc5919f1e237",
+      "name": "Guardar en Qdrant",
+      "credentials": {
+        "qdrantApi": {
+          "id": "CONFIGURAR",
+          "name": "Qdrant account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.data }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "fuente",
+                "value": "Manual comercial"
+              },
+              {
+                "name": "actualizado",
+                "value": "={{ $now.toFormat('yyyy-MM-dd') }}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        3376,
+        128
+      ],
+      "id": "3e5b2d82-e99b-4a9d-9c7b-6307505ee425",
+      "name": "Cargar texto"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        3248,
+        160
+      ],
+      "id": "894a21f0-4b51-43aa-973e-7c946e9b2ee3",
+      "name": "Embeddings Gemini",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "CONFIGURAR",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chunkOverlap": 150,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        3472,
+        336
+      ],
+      "id": "b2206493-d0ac-453b-9310-6ea5924f66e5",
+      "name": "Dividir en fragmentos"
+    }
+  ],
+  "connections": {
+    "Ejecutar ingesta": {
+      "main": [
+        [
+          {
+            "node": "Descargar manual",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Descargar manual": {
+      "main": [
+        [
+          {
+            "node": "Leer texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer texto": {
+      "main": [
+        [
+          {
+            "node": "¿Manual válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Manual válido?": {
+      "main": [
+        [
+          {
+            "node": "Borrar colección",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Esperar borrado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Manual inválido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Borrar colección": {
+      "main": [
+        [
+          {
+            "node": "Esperar borrado",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Esperar borrado": {
+      "main": [
+        [
+          {
+            "node": "Guardar en Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cargar texto": {
+      "ai_document": [
+        [
+          {
+            "node": "Guardar en Qdrant",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Guardar en Qdrant",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dividir en fragmentos": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Cargar texto",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "America/Caracas"
+  },
+  "pinData": {},
+  "active": false
+}
