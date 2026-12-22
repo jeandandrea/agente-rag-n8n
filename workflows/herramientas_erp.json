@@ -1,0 +1,339 @@
+{
+  "name": "Herramientas ERP",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "accion"
+            },
+            {
+              "name": "rol"
+            },
+            {
+              "name": "codigos"
+            },
+            {
+              "name": "cliente"
+            },
+            {
+              "name": "producto"
+            },
+            {
+              "name": "zona"
+            },
+            {
+              "name": "estado"
+            },
+            {
+              "name": "desde"
+            },
+            {
+              "name": "fecha_referencia"
+            },
+            {
+              "name": "anonimizar",
+              "type": "boolean"
+            },
+            {
+              "name": "hasta"
+            },
+            {
+              "name": "tipo_precio"
+            }
+          ]
+        }
+      },
+      "id": "9384f975-1c9e-4994-aac7-2ed71086f0df",
+      "name": "Desde el agente",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        384
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "477e34d4-76e6-4688-8797-ee32a28ef01d",
+      "name": "Prueba manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7d915735-2133-421d-8d32-39f6a3fdc97f",
+              "name": "accion",
+              "value": "deuda",
+              "type": "string"
+            },
+            {
+              "id": "dde0ca05-1138-4925-aa19-3e0cd42202b0",
+              "name": "rol",
+              "value": "asesor",
+              "type": "string"
+            },
+            {
+              "id": "59e6109e-c97d-402a-ad93-5cac8e915058",
+              "name": "codigos",
+              "value": "VEND05",
+              "type": "string"
+            },
+            {
+              "id": "4de5d3df-2864-4dd7-a183-24de68bba787",
+              "name": "cliente",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "9d8b3c34-80b6-481c-a3d6-cbc2c5a1934a",
+              "name": "producto",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "eec9deff-5b55-4051-b6f6-5c996da60be4",
+              "name": "zona",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "3abdf3ba-27f8-45cf-b7ae-2b59aa06d966",
+              "name": "estado",
+              "value": "suspendido",
+              "type": "string"
+            },
+            {
+              "id": "a9d908a9-527f-479d-b45e-1802ed4b5667",
+              "name": "desde",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "4ceb8c7c-78e6-4078-8273-a0da4f1d414f",
+              "name": "fecha_referencia",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "5c0c1e18-b489-4e0f-902b-3b78e96ff05f",
+              "name": "anonimizar",
+              "value": true,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7742ace5-0364-460e-bfdc-5d55994186be",
+      "name": "Datos de prueba",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        224,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// =====================================================================\n// Nodo Code de n8n: \"Validar y preparar consulta\"\n// El agente solo elige la acción y los filtros (cliente, producto, zona, estado, fechas).\n// El rol y los códigos permitidos llegan del workflow principal (hoja de usuarios), NUNCA del modelo.\n// Aquí se aplican los permisos por rol y se arma el SQL con valores validados y escapados.\n// v2 (16/12/2026):\n//   - disponibilidad: @SoloConExistencia = 0 → también los productos sin existencia;\n//   - acción nueva «historial» (sp_producto_historial): última venta, último precio de venta\n//     y últimas ventas de un producto, tenga o no existencia. Mismos permisos que ventas.\n// =====================================================================\n\nconst e = $input.first().json;\nconst limpio = (v) => String(v ?? '').trim();\nconst sinTildes = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();\n\nconst accion = sinTildes(limpio(e.accion));\nconst rol = sinTildes(limpio(e.rol));\nconst codigos = limpio(e.codigos).replace(/\\s+/g, '');\nconst anonimizar = e.anonimizar === true || e.anonimizar === 'true';\n\n// Permisos por rol: qué acciones puede pedir cada uno\nconst PERMISOS = {\n  asesor:         ['deuda', 'pagos', 'disponibilidad', 'ventas', 'ventas_periodo', 'unidades', 'historial'],\n  administracion: ['deuda', 'pagos', 'disponibilidad', 'historial'], // 17/12: historial y último precio de venta\n  gerencia:       ['deuda', 'pagos', 'disponibilidad', 'ventas', 'ventas_periodo', 'unidades', 'historial'],\n};\n// Zonas (misma información que reportes.MapaZonas)\nconst ZONAS = {\n  andes: 'VEND05', panamericana: 'VEND03', trujillo: 'VEND06',\n  tachira: 'VEND04', mostrador: 'VEND02', gerencia: 'VEND01',\n};\n\nconst rechazar = (motivo) => [{ json: { ok: false, motivo } }];\n\nif (!PERMISOS[rol]) return rechazar('Rol no reconocido.');\nif (!PERMISOS[rol].includes(accion)) {\n  return rechazar(accion.startsWith('ventas') || accion === 'unidades' || accion === 'historial'\n    ? 'Tu rol no tiene acceso a las ventas.' : 'Consulta no disponible.');\n}\n// Solo gerencia y administración pueden tener \"*\"; un asesor siempre tiene códigos explícitos\nconst RE_LISTA = /^[A-Za-z0-9]{1,15}(,[A-Za-z0-9]{1,15}){0,9}$/;\nif (!(RE_LISTA.test(codigos) || (codigos === '*' && rol !== 'asesor'))) return rechazar('Permisos de vendedor mal configurados.');\n\n// Filtro por zona (opcional): solo dentro de lo permitido\nlet codigosEf = codigos;\nif (limpio(e.zona)) {\n  const cod = ZONAS[sinTildes(limpio(e.zona))];\n  if (!cod) return rechazar('Zona no reconocida. Zonas: Andes, Panamericana, Trujillo, Táchira, Mostrador y Gerencia.');\n  if (codigos !== '*' && !codigos.split(',').includes(cod)) return rechazar('No tienes acceso a esa zona.');\n  codigosEf = cod;\n}\n\n// Texto libre: solo letras, números y signos comunes; máximo 60 caracteres; comillas escapadas\nconst texto = (v) => limpio(v).replace(/[^\\p{L}\\p{N} .,&\\/'-]/gu, '').slice(0, 60).trim();\nconst lit = (s) => (s ? \"N'\" + s.replace(/'/g, \"''\") + \"'\" : 'NULL');\nconst fecha = (v) => (/^\\d{4}-\\d{2}-\\d{2}$/.test(limpio(v)) && !isNaN(Date.parse(limpio(v))) ? `'${limpio(v)}'` : 'NULL');\nconst estado = ['al_dia', 'vencido', 'suspendido'].includes(sinTildes(limpio(e.estado))) ? `'${sinTildes(limpio(e.estado))}'` : 'NULL';\nconst an = anonimizar ? 1 : 0;\n\nlet sql;\nswitch (accion) {\n  case 'deuda':\n    sql = `EXEC reportes.sp_cxc_consulta @CodVendList = '${codigosEf}', @Cliente = ${lit(texto(e.cliente))}, @Estado = ${estado}, @Anonimizar = ${an};`;\n    break;\n  case 'pagos':\n    sql = `EXEC reportes.sp_cxc_pagos_consulta @CodVendList = '${codigosEf}', @Cliente = ${lit(texto(e.cliente))}, @Desde = ${fecha(e.desde)}, @Anonimizar = ${an};`;\n    break;\n  case 'disponibilidad': {\n    const producto = texto(e.producto);\n    if (!producto) return rechazar('Indica qué producto buscar.');\n    // 0 = también los productos sin existencia (vienen marcados con sin_existencia = true)\n    sql = `EXEC reportes.sp_disponibilidad_consulta @Busqueda = ${lit(producto)}, @SoloConExistencia = 0;`;\n    break;\n  }\n  case 'historial': {\n    // Última venta, último precio OA y PA, últimas 5 ventas y resumen de 12 meses (ventana de 24 meses).\n    const producto = texto(e.producto);\n    if (!producto) return rechazar('Indica qué producto buscar.');\n    sql = `EXEC reportes.sp_producto_historial @CodVendList = '${codigosEf}', @Producto = ${lit(producto)}, @Cliente = ${lit(texto(e.cliente))}, @Anonimizar = ${an};`;\n    break;\n  }\n  case 'ventas':\n    sql = `EXEC reportes.sp_metricas_asesor @CodVendList = '${codigosEf}', @FechaReferencia = ${fecha(e.fecha_referencia)}, @Anonimizar = ${an};`;\n    break;\n  case 'ventas_periodo':\n    // Desde y hasta vacíos = hoy. Los valida y acota el procedimiento (máximo 93 días, nunca después de hoy).\n    sql = `EXEC reportes.sp_ventas_periodo @CodVendList = '${codigosEf}', @Desde = ${fecha(e.desde)}, @Hasta = ${fecha(e.hasta)}, @Anonimizar = ${an};`;\n    break;\n  case 'unidades':\n    // Acumulado en unidades por producto y cliente. Desde vacío = 1 de enero; hasta vacío = hoy (máximo 365 días).\n    sql = `EXEC reportes.sp_unidades_consulta @CodVendList = '${codigosEf}', @Producto = ${lit(texto(e.producto))}, @Cliente = ${lit(texto(e.cliente))}, @Desde = ${fecha(e.desde)}, @Hasta = ${fecha(e.hasta)}, @Anonimizar = ${an};`;\n    break;\n}\n\nreturn [{ json: { ok: true, accion, sql } }];\n"
+      },
+      "id": "c90151c3-7abd-45d4-a78c-fa37b8d24694",
+      "name": "Validar y preparar consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "89790c80-e155-48c5-9a4f-cb2f7c089718",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "26b1fbdf-3975-44c3-8307-6b7dcc0ef551",
+      "name": "¿Consulta permitida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        656,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{ $json.sql }}",
+        "options": {}
+      },
+      "id": "3de6d4bb-7a08-42e9-8bcf-b14942062e0a",
+      "name": "Consultar ERP",
+      "type": "n8n-nodes-base.microsoftSql",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        384
+      ],
+      "credentials": {
+        "microsoftSql": {
+          "id": "CONFIGURAR",
+          "name": "Microsoft SQL account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// =====================================================================\n// Nodo Code de n8n: \"Formatear resultado\"\n// Convierte el JSON del procedimiento en textos ya formateados ($1.234,56 · -5,0 % · dd/mm/aaaa),\n// para que el modelo copie las cifras y nunca las formatee ni calcule.\n// También pasa a mayúsculas y minúsculas los nombres que el ERP guarda en MAYÚSCULAS.\n// v2 (15/12/2026): «MONTAÑA,C.A.» → «Montaña, C.A.» (espacio tras la coma y siglas con punto).\n// v3 (17/12/2026): el código arma las líneas que el modelo copia (lotes, productos, historial,\n//   listas de clientes y sugerencias) con el tipo de precio del usuario (OA, PA o ambos).\n//   Los campos originales se conservan: si el usuario pide el otro precio, el modelo lo toma de ahí.\n// v3.1 (17/12/2026): «D'andrea» → «D'Andrea» y «1 clientes» → «1 cliente».\n// v3.2 (17/12/2026): mayúscula tras comillas o paréntesis («Indriago\"comercializadora» → «Indriago\"Comercializadora»)\n//   y, con más de 3 productos, resumen_texto de una línea por producto (pruebas 27 y 18 de la hoja).\n// v3.2 (17/12/2026): avisa cuando la consulta quedó filtrada por zona (aviso_zona y primera línea de cada producto).\n// Si SQL Server falló, devuelve un error legible para que el agente se lo explique al usuario.\n// =====================================================================\n\nconst fila = $input.first().json;\nif (fila.error) {\n  return [{ json: { respuesta: { error: 'No pude consultar el sistema en este momento. Intenta de nuevo en unos minutos.' } } }];\n}\nconst crudo = Object.values(fila).find((v) => typeof v === 'string' && v.trim().startsWith('{'));\nif (!crudo) return [{ json: { respuesta: { error: 'La consulta no devolvió datos.' } } }];\n\nlet datos;\ntry { datos = JSON.parse(crudo); } catch (e) {\n  return [{ json: { respuesta: { error: 'La consulta devolvió datos ilegibles.' } } }];\n}\n\nfunction numero(n, decimales) {\n  const [entero, dec] = Math.abs(n).toFixed(decimales).split('.');\n  return (n < 0 ? '-' : '') + entero.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + (dec ? ',' + dec : '');\n}\nconst usd = (n) => (n < 0 ? '-$' + numero(-n, 2) : '$' + numero(n, 2));\nconst variacion = (n) => (n > 0 ? '+' : '') + numero(n, 1) + ' %';\nconst porcentaje = (n) => numero(n, 1) + ' %';\nconst fecha = (s) => s.split('-').reverse().join('/');\n\n\n// ---------------------------------------------------------------------\n// Mayúsculas y minúsculas: el ERP guarda nombres en MAYÚSCULAS SOSTENIDAS.\n// Se convierten aquí, en código, para que el modelo reciba el texto ya correcto.\n// Solo se tocan textos sin ninguna minúscula; los códigos y lotes no se tocan.\n// ---------------------------------------------------------------------\nconst NO_CONVERTIR = /^(cod|codigo|lote|nro|numero|documento|rif|segmento)/i;\nconst NOMBRE_PROPIO = /cliente|nombre|proveedor/i;                 // aquí El, La, Los… van con mayúscula\nconst MINUSCULAS = new Set(['de', 'del', 'y', 'e', 'o', 'u', 'en', 'para', 'con', 'por', 'a', 'al', 'sin', 'x']);\nconst ARTICULOS = new Set(['el', 'la', 'las', 'los']);\nconst SIGLAS = new Set(['CA', 'SA', 'SRL', 'RL', 'FP', 'IVA', 'USD', 'BS', 'OA', 'PA', 'UI', 'L', 'ADN', 'NPK', 'PVC']);\nconst SOCIEDADES = { CA: 'C.A.', SA: 'S.A.', SRL: 'S.R.L.' };\nconst UNIDADES = { ML: 'ml', MG: 'mg', GR: 'g', G: 'g', KG: 'kg', CC: 'cc', CM: 'cm', MM: 'mm', MCG: 'mcg',\n                   MT: 'm', MTS: 'm', LT: 'L', LTS: 'L', L: 'L', UI: 'UI' };\nconst ROMANO = /^(II|III|IV|VI|VII|VIII|IX|XI|XII)$/;\n\nfunction capitalizar(parte) {\n  const i = parte.search(/\\p{L}/u);\n  if (i < 0) return parte;\n  return parte.slice(0, i) + parte[i].toUpperCase() + parte.slice(i + 1).toLowerCase();\n}\n\nfunction palabra(p, esPrimera, esUltima, propio) {\n  const letras = p.replace(/[^\\p{L}]/gu, '');\n  if (!letras) return p;                                           // números y símbolos\n  if (/\\d/.test(p)) {                                              // 50ML → 50 ml · 200MG/ML → 200mg/ml\n    const m = p.match(/^(\\d+(?:[.,]\\d+)?)([A-Z]+)$/);\n    if (m && UNIDADES[m[2]]) return m[1] + ' ' + UNIDADES[m[2]];\n    return p.replace(/[A-Z]+/g, (u) => UNIDADES[u] || u);\n  }\n  if (/^(\\p{L}\\.)+\\p{L}?\\.?,?$/u.test(p)) return p;               // solo siglas con punto: C.A., S.R.L.\n  const minus = letras.toLowerCase();\n  if (!esPrimera && MINUSCULAS.has(minus)) return p.toLowerCase();\n  if (!esPrimera && !propio && ARTICULOS.has(minus)) return p.toLowerCase();\n  if (propio && esUltima && SOCIEDADES[letras]) return p.replace(letras, SOCIEDADES[letras]);\n  if (!esPrimera && UNIDADES[letras] && letras.length > 1) return p.replace(letras, UNIDADES[letras]);\n  if (SIGLAS.has(letras) || ROMANO.test(letras)) return p;\n  if (!/[AEIOUÁÉÍÓÚÜ]/.test(letras)) return p;                      // sin vocales → sigla (HCL, NPK)\n  return p.split(/([-\\/.])/).map((s) => (/[-\\/.]/.test(s) ? s : capitalizar(s))).join('')   // AGROP.LOS → Agrop.Los\n          .replace(/(^|[^\\p{L}])(\\p{L})(['’])(\\p{Ll})/gu, (m, a, l, ap, c) => a + l + ap + c.toUpperCase());   // v3.1: D'andrea → D'Andrea (AGRECA'S no cambia)\n}\n\nfunction oracion(texto, propio) {\n  if (/\\p{Ll}/u.test(texto)) return texto;                         // ya tiene minúsculas: se respeta\n  if ((texto.match(/\\p{L}/gu) || []).length < 4) return texto;\n  texto = texto.replace(/(\\p{L}{2}),(?=\\p{L})/gu, '$1, ');        // MONTAÑA,C.A. → MONTAÑA, C.A. (A,D,E no se toca)\n  const partes = texto.split(/(\\s+)/);\n  const ultima = partes.map((p) => /\\S/.test(p)).lastIndexOf(true);\n  return partes.map((p, i) => (/^\\s+$/.test(p) ? p : palabra(p, i === 0, i === ultima, propio))).join('')\n    .replace(/([\"“«(])(\\p{Ll})/gu, (m, q, c) => q + c.toUpperCase());   // v3.2: tras comillas o paréntesis\n}\n\nfunction formatear(valor, clave = '') {\n  if (valor === null || valor === undefined) return null;\n  if (Array.isArray(valor)) return valor.map((v) => formatear(v, clave));\n  if (typeof valor === 'object') {\n    const salida = {};\n    for (const [k, v] of Object.entries(valor)) salida[k] = formatear(v, k);\n    return salida;\n  }\n  if (typeof valor === 'number') {\n    if (clave === 'tasa_bs_usd') return numero(valor, 2) + ' Bs por USD';\n    if (clave.startsWith('var_')) return variacion(valor);\n    if (clave.endsWith('_pct')) return porcentaje(valor);\n    if (clave.endsWith('_usd')) return usd(valor);\n    if (clave.startsWith('existencia') || clave.startsWith('unidades')) return numero(valor, 0);\n    return valor;\n  }\n  if (typeof valor === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(valor)) return fecha(valor);\n  if (typeof valor === 'string' && !NO_CONVERTIR.test(clave)) return oracion(valor, NOMBRE_PROPIO.test(clave));\n  return valor;\n}\n\n// ---------------------------------------------------------------------\n// v3: líneas listas para copiar. SQL calcula, el código formatea, el modelo interpreta.\n// Tipo de precio del usuario: llega fijo desde la hoja (nunca lo elige el modelo).\n// ---------------------------------------------------------------------\nlet tipo = 'ambos';\ntry { tipo = String($('Desde el agente').first().json.tipo_precio || 'ambos').trim().toUpperCase(); } catch (e) {}\nif (!['OA', 'PA'].includes(tipo)) tipo = 'AMBOS';\n\nconst num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);\nconst fFecha = (s) => (typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}/.test(s) ? fecha(s.slice(0, 10)) : s);\nconst unid = (n) => numero(n, Number.isInteger(n) ? 0 : 2) + ' u.';\nconst segTxt = (s) => (s === 'OA' ? 'al mayor' : s === 'PA' ? 'al detal' : '');\nconst ivaTxt = (pct) => (num(pct) > 0 ? 'con IVA' : 'exento de IVA');\n\n// Precio según el tipo del usuario. desc*: % de descuento del lote (si lo hay)\nfunction precios(oa, pa, ivaPct, descOA, descPA) {\n  const uno = (p, nombre, d) => (num(p) === null ? `sin precio ${nombre}` :\n    `${usd(p)} ${nombre}` + (num(d) > 0 ? ` (${numero(d, 1)} % de descuento)` : ''));\n  const partes = tipo === 'OA' ? [uno(oa, 'al mayor', descOA)]\n               : tipo === 'PA' ? [uno(pa, 'al detal', descPA)]\n               : [uno(oa, 'al mayor', descOA), uno(pa, 'al detal', descPA)];\n  return partes.join(' y ') + ', ' + ivaTxt(ivaPct);\n}\n\nfunction lineaLote(l, ivaPct) {\n  const nombre = 'Lote ' + l.lote + (l.deposito ? ` (${oracion(String(l.deposito), false)})` : '');\n  let venc;\n  if (l.estado === 'Vencido') venc = `VENCIDO el ${fFecha(l.fecha_vencimiento)}`;\n  else if (l.estado === 'Fecha no válida' || !l.fecha_vencimiento) venc = 'fecha de vencimiento no válida';\n  else if (l.estado === 'Vence en 90 días') venc = `vence ${fFecha(l.fecha_vencimiento)} (en ${l.dias_para_vencer} días)`;\n  else venc = `vence ${fFecha(l.fecha_vencimiento)}`;\n  if (l.estado === 'Vencido') return `- ${nombre}: ${unid(num(l.unidades) ?? 0)}, ${venc}`;   // vencido: sin precio\n  const precio = precios(l.precio_oa_usd, l.precio_pa_usd, ivaPct, l.descuento_oa_pct, l.descuento_pa_pct)\n               + (l.precio_de_lista_general ? ', sin precio propio del lote (lista general)' : '');\n  return `- ${nombre}: ${unid(num(l.unidades) ?? 0)}, ${venc}, ${precio}`;\n}\n\nfunction textoDisponibilidad(p) {\n  const nombre = oracion(String(p.producto ?? ''), false);\n  const lineas = [];\n  if (p.sin_existencia) {\n    lineas.push(`${nombre}: no hay existencia en el sistema.`);\n    lineas.push(`Precio de lista: ${precios(p.precio_oa_usd, p.precio_pa_usd, p.iva_pct)}.`);\n    return lineas;\n  }\n  lineas.push(`${nombre}: ${unid(num(p.existencia_total) ?? 0)} (principal ${numero(p.existencia_almacen_principal ?? 0, 0)}, detal ${numero(p.existencia_almacen_detal ?? 0, 0)}).`);\n  const lotes = Array.isArray(p.lotes) ? p.lotes : [];\n  if (lotes.length) {\n    lotes.forEach((l) => lineas.push(lineaLote(l, p.iva_pct)));\n    if (num(p.lotes_con_existencia) > lotes.length) { const r = p.lotes_con_existencia - lotes.length; lineas.push(r === 1 ? '(1 lote más no se muestra)' : `(${r} lotes más no se muestran)`); }\n  } else {\n    lineas.push(`Precio: ${precios(p.precio_oa_usd, p.precio_pa_usd, p.iva_pct)}.`);\n  }\n  return lineas;\n}\n\n// v3.2: una línea por producto cuando la búsqueda trae más de 3 (por ejemplo, un principio activo)\nfunction lineaResumen(p) {\n  const nombre = oracion(String(p.producto ?? ''), false);\n  if (p.sin_existencia) return `- ${nombre}: sin existencia (lista: ${precios(p.precio_oa_usd, p.precio_pa_usd, p.iva_pct)})`;\n  const lotes = Array.isArray(p.lotes) ? p.lotes : [];\n  const nLotes = new Set(lotes.map((l) => l.lote)).size;\n  const vigentes = lotes.filter((l) => l.estado !== 'Vencido' && l.fecha_vencimiento);\n  const venc = vigentes.length ? `, vence desde ${fFecha(vigentes[0].fecha_vencimiento)}` : '';\n  const conDesc = lotes.some((l) => num(l.descuento_oa_pct) > 0 || num(l.descuento_pa_pct) > 0) ? ', con lotes en descuento' : '';\n  const lt = nLotes ? ` en ${nLotes} ${nLotes === 1 ? 'lote' : 'lotes'}` : '';\n  return `- ${nombre}: ${unid(num(p.existencia_total) ?? 0)}${lt}${venc}, lista ${precios(p.precio_oa_usd, p.precio_pa_usd, p.iva_pct)}${conDesc}`;\n}\n\nfunction textoHistorial(p) {\n  const nombre = oracion(String(p.producto ?? ''), false);\n  const lineas = [];\n  lineas.push(nombre + (p.activo_en_sistema === false ? ' (inactivo en el sistema)' : '') + ':' +\n              (p.sin_existencia ? ' no hay existencia en el sistema.' : ` ${unid(num(p.existencia_total) ?? 0)} en existencia.`));\n  const uv = p.ultima_venta;\n  if (!uv) { lineas.push('Sin ventas en los últimos 24 meses.'); return lineas; }\n  const iva = ivaTxt(p.iva_pct);\n  lineas.push(`Última venta: ${fFecha(uv.fecha)}, ${oracion(String(uv.cliente ?? ''), true)} (${segTxt(uv.segmento)}), ${unid(uv.unidades)} a ${usd(uv.precio_unitario_usd)} por unidad, ${iva}.`);\n  const ult = (u, nombreTipo) => (u ? `Último precio ${nombreTipo}: ${usd(u.precio_unitario_usd)} por unidad (${fFecha(u.fecha)}), ${iva}.`\n                                    : `Sin ventas ${nombreTipo} en los últimos 24 meses.`);\n  if (tipo !== 'PA') lineas.push(ult(p.ultimo_precio_oa, 'al mayor'));\n  if (tipo !== 'OA') lineas.push(ult(p.ultimo_precio_pa, 'al detal'));\n  const r = p.resumen;\n  if (r) lineas.push(`Últimos 12 meses: ${unid(r.unidades_ultimos_12_meses ?? 0)}, ${usd(r.ventas_ultimos_12_meses_usd ?? 0)} sin IVA, ${r.clientes_ultimos_12_meses ?? 0} ${r.clientes_ultimos_12_meses === 1 ? 'cliente' : 'clientes'} (12 meses anteriores: ${unid(r.unidades_12_meses_anteriores ?? 0)}).`);\n  return lineas;\n}\n\nfunction textoVentas(lista) {\n  return (Array.isArray(lista) ? lista : []).map((v) =>\n    `- ${fFecha(v.fecha)}: ${oracion(String(v.cliente ?? ''), true)} (${segTxt(v.segmento)}), ${unid(v.unidades)} a ${usd(v.precio_unitario_usd)} por unidad`);\n}\n\nfunction textoClientesDeuda(lista) {\n  return (Array.isArray(lista) ? lista : []).map((c) =>\n    c.estado === 'Sin deuda' || num(c.saldo_usd) === 0\n      ? `- ${oracion(String(c.cliente ?? ''), true)}: sin deuda`\n      : `- ${oracion(String(c.cliente ?? ''), true)}: ${usd(c.saldo_usd)} (${String(c.estado).toLowerCase()}, ${c.dias_factura_mas_antigua} ${c.dias_factura_mas_antigua === 1 ? 'día' : 'días'})`);\n}\n\nfunction textoSugerencias(lista) {\n  return (Array.isArray(lista) ? lista : []).map((s, i) =>\n    `${i + 1}. ${oracion(String(s.producto ?? ''), false)}` + (s.marca ? ` (${oracion(String(s.marca), false)})` : ''));\n}\n\nfunction agregarTextos(d) {\n  if (!d || typeof d !== 'object') return d;\n  const esHistorial = Array.isArray(d.productos) && d.productos.some((p) => 'ultima_venta' in p || 'fecha_ultima_venta' in p);\n  if (Array.isArray(d.productos)) {\n    for (const p of d.productos) {\n      p.texto = esHistorial ? textoHistorial(p) : textoDisponibilidad(p);\n      if (esHistorial && Array.isArray(p.ultimas_ventas) && p.ultimas_ventas.length) p.ultimas_ventas_texto = textoVentas(p.ultimas_ventas);\n    }\n  }\n  if (!esHistorial && Array.isArray(d.productos) && d.productos.length > 3) {\n    d.resumen_texto = d.productos.map(lineaResumen);   // v3.2: el modelo copia esto y ofrece el detalle de un producto\n  }\n  if (Array.isArray(d.clientes) && d.clientes.length && 'saldo_usd' in d.clientes[0]) d.clientes_texto = textoClientesDeuda(d.clientes);\n  if (Array.isArray(d.sugerencias) && d.sugerencias.length) d.sugerencias_texto = textoSugerencias(d.sugerencias);\n  d.tipo_precio_usuario = tipo === 'OA' ? 'al mayor (OA)' : tipo === 'PA' ? 'al detal (PA)' : 'al mayor y al detal';\n  // v3.2: si la consulta quedó filtrada por zona, se dice en la primera línea (el modelo no puede omitirlo)\n  let zona = null;\n  try { zona = $('Validar y preparar consulta').first().json.zona || null; } catch (e) {}\n  if (zona) {\n    d.aviso_zona = `Datos solo de la zona ${zona}.`;\n    if (Array.isArray(d.productos)) for (const p of d.productos) if (Array.isArray(p.texto)) p.texto.unshift(`Solo zona ${zona}:`);\n  }\n  return d;\n}\n\nreturn [{ json: { respuesta: formatear(agregarTextos(datos)) } }];"
+      },
+      "id": "7ec4cb07-676a-4894-acf8-4c703e286dcd",
+      "name": "Formatear resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// La consulta no pasó la validación: se le devuelve el motivo al agente (sin tocar SQL Server)\nreturn [{ json: { respuesta: { error: $input.first().json.motivo } } }];\n"
+      },
+      "id": "738f6fd0-5b10-41a7-96c8-34cdbfc8f27f",
+      "name": "Rechazo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Herramientas ERP (sub-workflow del agente)\nUna sola puerta a SQL Server para las 7 consultas del agente.\n\n- El **modelo** solo aporta la acción y los filtros (cliente, producto, zona, estado, fechas).\n- El **rol** y los **códigos** llegan del workflow principal, nunca del modelo.\n- «Validar y preparar consulta» aplica los permisos, limpia el texto y arma el `EXEC`. Si algo no corresponde, responde el motivo **sin tocar SQL Server**.\n- Si SQL Server falla, el agente recibe un error legible.",
+        "height": 330,
+        "width": 620,
+        "color": 4
+      },
+      "id": "8c1f5ddb-239f-4ee6-a9a4-8e3de7a5bc07",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Desde el agente": {
+      "main": [
+        [
+          {
+            "node": "Validar y preparar consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prueba manual": {
+      "main": [
+        [
+          {
+            "node": "Datos de prueba",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datos de prueba": {
+      "main": [
+        [
+          {
+            "node": "Validar y preparar consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar y preparar consulta": {
+      "main": [
+        [
+          {
+            "node": "¿Consulta permitida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Consulta permitida?": {
+      "main": [
+        [
+          {
+            "node": "Consultar ERP",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rechazo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar ERP": {
+      "main": [
+        [
+          {
+            "node": "Formatear resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "America/Caracas"
+  },
+  "pinData": {},
+  "active": false
+}

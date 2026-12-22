@@ -59,7 +59,7 @@ flowchart LR
 | Workflow | Función |
 |---|---|
 | [`asistente_telegram.json`](workflows/asistente_telegram.json) | Principal: entrada, permisos, agente y respuesta |
-| [`herramientas_saint.json`](workflows/herramientas_saint.json) | Valida permisos, consulta Saint y da formato a las cifras |
+| [`herramientas_erp.json`](workflows/herramientas_erp.json) | Valida permisos, consulta Saint y da formato a las cifras |
 | [`derivar_consulta.json`](workflows/derivar_consulta.json) | Envía el caso al responsable y lo registra |
 | [`ingesta_manual.json`](workflows/ingesta_manual.json) | Carga el manual de Google Drive en Qdrant |
 
@@ -142,7 +142,7 @@ La conclusión: el prompt orienta al modelo, pero un control que siempre se debe
 
 ## 7. Capturas de la ejecución
 
-En las notas del canvas, «ERP» es Saint Enterprise.
+En los workflows y en las notas del canvas, «ERP» es Saint Enterprise.
 
 **Canvas del workflow principal**
 ![Canvas](capturas/01_canvas.png)
@@ -153,7 +153,7 @@ Pregunta sobre políticas: consulta el manual en Qdrant (RAG).
 ![Ejecución con consulta al manual](capturas/02_ejecucion_rag.png)
 
 Pregunta sobre ventas: consulta Saint.
-![Ejecución con consulta a Saint](capturas/10_ejecucion_saint.png)
+![Ejecución con consulta a Saint](capturas/10_ejecucion_erp.png)
 
 **Decisión del agente.** A la derecha, la búsqueda que armó y la respuesta final.
 ![Detalle del agente](capturas/03_agente_consulta_manual.png)
