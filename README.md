@@ -1,6 +1,6 @@
 # Luca: agente comercial autónomo con RAG en n8n
 
-Luca es un asistente interno que responde por Telegram las consultas del equipo comercial de una distribuidora de insumos veterinarios y agropecuarios. Consulta el manual de políticas de la empresa con RAG, consulta datos en vivo del ERP y, cuando hace falta una persona, deriva el caso al responsable.
+Luca es un asistente interno que responde por Telegram las consultas del equipo comercial de una distribuidora de insumos veterinarios y agropecuarios. Consulta el manual de políticas de la empresa con RAG asi como los datos en vivo del sistema administrativo Saint Enterprise y, cuando hace falta una persona, deriva el caso al responsable.
 
 Soy el dueño de la empresa e implementé a Luca para optimizar el trabajo de mi equipo de comercialización. Está en uso real desde diciembre de 2026.
 
@@ -8,7 +8,7 @@ Soy el dueño de la empresa e implementé a Luca para optimizar el trabajo de mi
 
 ## 1. Caso de negocio
 
-**Proceso manual.** Un asesor en la finca o en la tienda de un cliente necesita saber cuánto debe ese cliente, si hay existencia de un producto, a qué precio, o qué dice la política de devoluciones. Antes escribía o llamaba a Administración, y alguien interrumpía su tarea para buscar el dato en el ERP o en su memoria.
+**Proceso manual.** Un asesor en la finca o en la tienda de un cliente necesita saber cuánto debe ese cliente, si hay existencia de un producto, a qué precio, o qué dice la política de devoluciones. Antes escribía o llamaba a Administración y alguien interrumpía su tarea para buscar el dato en el sistema administrativo o en sus documentos impresos.
 
 **Por qué es un buen candidato para RAG.** Las políticas están en un documento de texto que cambia. Con RAG, actualizar el manual actualiza las respuestas, sin tocar el agente. Ya ocurrió: la versión 3 del manual sumó facturación, retenciones y nuevos responsables.
 
@@ -36,7 +36,7 @@ El supuesto es prudente: 12 horas repartidas en 440 consultas son **1,6 minutos 
 **Límites del ROI: cuándo deja de tener sentido**
 - **Poco volumen.** Si el costo mensual fuera siempre de $15, por debajo de unas 160 consultas al mes (7 por día hábil) costaría más que lo que ahorra.
 - **Mi tiempo vale más que $3,50.** Valorado al triple, la inversión se recupera en unos 16 meses y el primer año da pérdida.
-- **Mantenimiento.** Cada cambio en el ERP o en el manual exige ajustes y pruebas, y esas horas no están en el cálculo.
+- **Mantenimiento.** Cada cambio en el sistema administrativo o en el manual exige ajustes y pruebas, y esas horas no están en el cálculo.
 - **El ahorro es capacidad, no efectivo.** Solo vale si el tiempo liberado se usa en vender o cobrar.
 
 ## 2. Arquitectura
